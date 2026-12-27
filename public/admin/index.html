@@ -474,7 +474,7 @@
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"></path>
                         </svg>
-                        <span>Emergency Ticker</span>
+                        <span>Patient Requests & Ticker</span>
                         <span x-show="pendingEmergencyCount > 0"
                               class="px-2 py-0.5 bg-red-600 text-white font-extrabold rounded-full text-[10px] animate-pulse"
                               x-text="`${pendingEmergencyCount} NEW`"></span>
@@ -1092,47 +1092,82 @@
                         </div>
                     </div>
 
-                    <!-- INCOMING WHATSAPP EMERGENCY REQUESTS -->
-                    <div class="white-card p-6 md:p-8 rounded-3xl space-y-6 max-w-4xl mx-auto border-2 border-red-500/20 shadow-xl">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-red-100 pb-4">
+                    <!-- INCOMING PATIENT & WHATSAPP BLOOD REQUESTS (GOOGLE SHEETS SYNCED) -->
+                    <div class="white-card p-6 md:p-8 rounded-3xl space-y-6 max-w-5xl mx-auto border-2 border-red-500/20 shadow-xl">
+                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-red-100 pb-4">
                             <div>
-                                <div class="flex items-center gap-2">
+                                <div class="flex items-center gap-2 flex-wrap">
                                     <span class="w-3 h-3 rounded-full bg-red-600 animate-ping"></span>
-                                    <h3 class="font-display font-black text-slate-900 uppercase tracking-wider text-xl">Incoming WhatsApp Blood Requests</h3>
+                                    <h3 class="font-display font-black text-slate-900 uppercase tracking-wider text-xl">Patient Details & Blood Requests</h3>
+                                    <span class="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-full text-[10px] font-black uppercase tracking-wider">Google Sheet: Patients</span>
                                 </div>
-                                <p class="text-xs text-slate-500 font-medium mt-1">Live feed of emergency blood requirements sent via WhatsApp & request form. 1-click broadcast to ticker.</p>
+                                <p class="text-xs text-slate-500 font-medium mt-1">All patient details submitted on the website are stored in the Patients Google Sheet and synced here.</p>
                             </div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <a :href="sheetInfo.sheetUrl || 'https://docs.google.com/spreadsheets/d/1E2g-qu5tpzv5npT7h0Q7_wFVhIr1AANehi_UdKH4wLw/edit'" target="_blank"
+                                   class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-sm transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
+                                    <span>Open Patients Sheet</span>
+                                </a>
                                 <button @click="simulateWhatsAppEmergency()" class="px-4 py-2 bg-gradient-to-r from-red-600 to-rose-600 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-md hover:shadow-lg transition-all active:scale-95 cursor-pointer">
                                     ⚡ Test Demo Request
                                 </button>
                             </div>
                         </div>
 
+                        <!-- Filter Controls: All / Completed / Not Completed -->
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" @click="emergencyFilter = 'all'"
+                                        class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border"
+                                        :class="emergencyFilter === 'all' ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'">
+                                    All (<span x-text="emergencyRequests.length">0</span>)
+                                </button>
+                                <button type="button" @click="emergencyFilter = 'completed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border"
+                                        :class="emergencyFilter === 'completed' ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'">
+                                    ✓ Completed (<span x-text="completedEmergencyCount">0</span>)
+                                </button>
+                                <button type="button" @click="emergencyFilter = 'not_completed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border"
+                                        :class="emergencyFilter === 'not_completed' ? 'bg-amber-600 text-white border-amber-600 shadow-sm' : 'bg-white text-amber-700 border-amber-200 hover:bg-amber-50'">
+                                    ⏳ Not Completed (<span x-text="notCompletedEmergencyCount">0</span>)
+                                </button>
+                            </div>
+                            <button type="button" @click="fetchEmergencyRequests()"
+                                    class="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer self-start sm:self-auto">
+                                ↻ Refresh
+                            </button>
+                        </div>
+
                         <!-- Empty State -->
-                        <div x-show="!emergencyRequests || emergencyRequests.length === 0" class="text-center py-10 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                        <div x-show="!filteredEmergencyRequests || filteredEmergencyRequests.length === 0" class="text-center py-10 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                             <span class="text-3xl block mb-2">💬</span>
-                            <h4 class="text-sm font-bold text-slate-700 uppercase tracking-wider">No Pending WhatsApp Emergency Requests</h4>
-                            <p class="text-xs text-slate-400 font-medium mt-1">New requests from WhatsApp or website emergency forms will appear here in real-time.</p>
+                            <h4 class="text-sm font-bold text-slate-700 uppercase tracking-wider"
+                                x-text="emergencyRequests.length === 0 ? 'No Patient Blood Requests Yet' : (emergencyFilter === 'completed' ? 'No Completed Donation Requests' : 'No Pending / Not Completed Requests')"></h4>
+                            <p class="text-xs text-slate-400 font-medium mt-1">New requests submitted from the website Patient Details form will be stored in Google Sheets and appear here.</p>
                         </div>
 
                         <!-- Request Cards Feed -->
-                        <div x-show="emergencyRequests && emergencyRequests.length > 0" class="space-y-4">
-                            <template x-for="req in emergencyRequests" :key="req.id">
-                                <div class="p-5 rounded-2xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden"
-                                     :class="req.status === 'broadcasted' ? 'bg-emerald-50/70 border-emerald-300' : 'bg-red-50/40 border-red-200 hover:border-red-400 shadow-sm'">
+                        <div x-show="filteredEmergencyRequests && filteredEmergencyRequests.length > 0" class="space-y-4">
+                            <template x-for="req in filteredEmergencyRequests" :key="req.id">
+                                <div class="p-5 rounded-2xl border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative overflow-hidden"
+                                     :class="(req.isCompleted || req.donationStatus === 'Completed') ? 'bg-emerald-50/70 border-emerald-300' : (req.status === 'broadcasted' ? 'bg-amber-50/60 border-amber-300' : 'bg-red-50/40 border-red-200 hover:border-red-400 shadow-sm')">
                                     
                                     <div class="space-y-1.5 flex-1">
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <span class="px-3 py-1 bg-red-600 text-white font-black rounded-lg text-xs uppercase tracking-wider shadow-sm" x-text="req.bloodGroup"></span>
                                             <span class="font-extrabold text-slate-900 text-base" x-text="req.patientName + (req.age ? ' (' + req.age + ' yrs)' : '')"></span>
-                                            <span class="text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider"
-                                                  :class="req.status === 'broadcasted' ? 'bg-emerald-200 text-emerald-900' : 'bg-red-200 text-red-900'"
-                                                  x-text="req.status === 'broadcasted' ? '✓ Currently Live on Ticker' : 'New Request'"></span>
+                                            <span class="text-[10px] px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider border"
+                                                  :class="(req.isCompleted || req.donationStatus === 'Completed') ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-amber-100 text-amber-800 border-amber-300'"
+                                                  x-text="(req.isCompleted || req.donationStatus === 'Completed') ? '✓ Donation Completed' : '⏳ Not Completed'"></span>
+                                            <span x-show="req.status === 'broadcasted'" class="text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
+                                                ⚡ Live on Ticker
+                                            </span>
                                         </div>
 
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-600 font-medium">
-                                            <div>📍 <strong>Location / Hospital:</strong> <span x-text="req.hospital || req.city || 'N/A'"></span></div>
+                                            <div>🏥 <strong>Hospital:</strong> <span x-text="req.hospital || 'N/A'"></span></div>
+                                            <div>📍 <strong>City / District:</strong> <span x-text="req.city || 'N/A'"></span></div>
                                             <div>📞 <strong>Contact Phone:</strong> <span class="font-mono font-bold text-red-700" x-text="req.phoneNumber"></span></div>
                                             <div>👤 <strong>Age:</strong> <span class="font-bold text-slate-800" x-text="req.age ? req.age + ' yrs' : 'N/A'"></span></div>
                                             <div>⚡ <strong>Urgency:</strong> <span class="text-amber-700 font-semibold" x-text="req.urgency || 'Immediate'"></span></div>
@@ -1142,14 +1177,31 @@
                                         <p class="text-xs text-slate-500 italic bg-white/70 p-2 rounded-lg border border-slate-200 mt-1" x-text="`Notes: ${req.notes}`"></p>
                                     </div>
 
-                                    <div class="flex items-center gap-2 self-end md:self-center shrink-0">
-                                        <button @click="broadcastEmergencyRequest(req.id)"
-                                                class="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
-                                            <span>⚡ Broadcast to Ticker</span>
+                                    <div class="flex flex-wrap items-center gap-2 self-end lg:self-center shrink-0">
+                                        <!-- Manual Donation Status Buttons -->
+                                        <button type="button"
+                                                @click="setEmergencyDonationStatus(req.id, true)"
+                                                :disabled="updatingPatientId === req.id"
+                                                class="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border active:scale-95 disabled:opacity-50"
+                                                :class="(req.isCompleted || req.donationStatus === 'Completed') ? 'bg-emerald-600 text-white border-emerald-600 shadow-md' : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-300'">
+                                            ✓ Completed
                                         </button>
 
-                                        <button @click="deleteEmergencyRequest(req.id)"
-                                                class="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all cursor-pointer"
+                                        <button type="button"
+                                                @click="setEmergencyDonationStatus(req.id, false)"
+                                                :disabled="updatingPatientId === req.id"
+                                                class="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border active:scale-95 disabled:opacity-50"
+                                                :class="!(req.isCompleted || req.donationStatus === 'Completed') ? 'bg-amber-600 text-white border-amber-600 shadow-md' : 'bg-white hover:bg-amber-50 text-amber-700 border-amber-300'">
+                                            ✕ Not Completed
+                                        </button>
+
+                                        <button type="button" @click="broadcastEmergencyRequest(req.id)"
+                                                class="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-black uppercase tracking-wider rounded-xl shadow-md transition-all active:scale-95 cursor-pointer flex items-center gap-1.5">
+                                            <span>⚡ Broadcast</span>
+                                        </button>
+
+                                        <button type="button" @click="deleteEmergencyRequest(req.id)"
+                                                class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all cursor-pointer"
                                                 title="Delete Request">
                                             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
@@ -1296,6 +1348,8 @@
                 newDonorToast: null,
                 newEmergencyToast: null,
                 emergencyRequests: [],
+                emergencyFilter: 'all',
+                updatingPatientId: null,
                 pendingEmergencyCount: 0,
                 lastSeenDonorId: 0,
                 lastSeenTotalDonors: 0,
@@ -1331,6 +1385,27 @@
                 get pendingFeedbackCount() {
                     if (!this.feedbacks || !Array.isArray(this.feedbacks)) return 0;
                     return this.feedbacks.filter(f => !f.isApproved).length;
+                },
+
+                get completedEmergencyCount() {
+                    if (!this.emergencyRequests || !Array.isArray(this.emergencyRequests)) return 0;
+                    return this.emergencyRequests.filter(r => r.isCompleted || r.donationStatus === 'Completed').length;
+                },
+
+                get notCompletedEmergencyCount() {
+                    if (!this.emergencyRequests || !Array.isArray(this.emergencyRequests)) return 0;
+                    return this.emergencyRequests.filter(r => !r.isCompleted && r.donationStatus !== 'Completed').length;
+                },
+
+                get filteredEmergencyRequests() {
+                    if (!this.emergencyRequests || !Array.isArray(this.emergencyRequests)) return [];
+                    if (this.emergencyFilter === 'completed') {
+                        return this.emergencyRequests.filter(r => r.isCompleted || r.donationStatus === 'Completed');
+                    }
+                    if (this.emergencyFilter === 'not_completed') {
+                        return this.emergencyRequests.filter(r => !r.isCompleted && r.donationStatus !== 'Completed');
+                    }
+                    return this.emergencyRequests;
                 },
 
                 get statsMap() {
@@ -1617,10 +1692,50 @@
                             const data = await res.json();
                             if (data.success && Array.isArray(data.requests)) {
                                 this.emergencyRequests = data.requests;
-                                this.pendingEmergencyCount = this.emergencyRequests.filter(r => r.status !== 'resolved').length;
+                                this.pendingEmergencyCount = this.emergencyRequests.filter(r => !r.isCompleted && r.donationStatus !== 'Completed').length;
                             }
                         }
                     } catch (err) { console.error('Emergency requests fetch error:', err); }
+                },
+
+                async setEmergencyDonationStatus(id, isCompleted) {
+                    if (!id) return;
+                    this.updatingPatientId = id;
+                    try {
+                        const res = await this.fetchWithRetry(`${this.apiBase}/api/v1/admin/emergency-requests/${encodeURIComponent(id)}/donation-status`, {
+                            method: 'POST',
+                            headers: {
+                                'Authorization': `Bearer ${this.token}`,
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                isCompleted: !!isCompleted,
+                                donationStatus: isCompleted ? 'Completed' : 'Not Completed'
+                            })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data.success) {
+                                this.emergencyRequests = this.emergencyRequests.map(r => {
+                                    if (String(r.id) === String(id)) {
+                                        return {
+                                            ...r,
+                                            isCompleted: data.isCompleted,
+                                            donationStatus: data.donationStatus
+                                        };
+                                    }
+                                    return r;
+                                });
+                                this.pendingEmergencyCount = this.emergencyRequests.filter(r => !r.isCompleted && r.donationStatus !== 'Completed').length;
+                            }
+                        } else {
+                            alert('Failed to update donation status');
+                        }
+                    } catch (e) {
+                        alert('Failed to update donation status');
+                    } finally {
+                        this.updatingPatientId = null;
+                    }
                 },
 
                 async broadcastEmergencyRequest(id) {

@@ -94,10 +94,16 @@ app.use(cors({
     credentials: true
 }));
 app.use(express.json());
-app.use(express.static(path.join(__dirname, '..', 'frontend')));
-app.use('/admin-frontend', express.static(path.join(__dirname, '..', 'admin-frontend')));
-app.use('/admin.html', (req, res) => res.sendFile(path.join(__dirname, '..', 'admin-frontend', 'admin.html')));
-app.use('/admin', (req, res) => res.sendFile(path.join(__dirname, '..', 'admin-frontend', 'admin.html')));
+const frontendDir = path.join(__dirname, '..', 'frontend');
+const adminFrontendDir = path.join(__dirname, '..', 'admin-frontend');
+if (fs.existsSync(frontendDir)) {
+    app.use(express.static(frontendDir));
+}
+if (fs.existsSync(adminFrontendDir)) {
+    app.use('/admin-frontend', express.static(adminFrontendDir));
+    app.use('/admin.html', (req, res) => res.sendFile(path.join(adminFrontendDir, 'admin.html')));
+    app.use('/admin', (req, res) => res.sendFile(path.join(adminFrontendDir, 'admin.html')));
+}
 
 // Serverless (Vercel) Auto-Initialization Middleware
 app.use(async (req, res, next) => {
@@ -771,6 +777,267 @@ async function updateFeedbackInGoogleSheet(id, isApproved, isDeleted = false) {
     return false;
 }
 
+
+// --- Patient Blood Request Google Sheet & JSON Persistence ---
+const SEED_PATIENTS_FILE = path.join(__dirname, 'patients.json');
+const PERSISTENT_PATIENTS_FILE = (process.env.VERCEL || process.env.NODE_ENV === 'production')
+    ? path.join('/tmp', 'patients_persistent.json')
+    : SEED_PATIENTS_FILE;
+const PATIENT_SHEET_NAME = process.env.GOOGLE_PATIENT_SHEET_NAME || 'Patients';
+
+function normalizePatientRequest(p) {
+    if (!p || typeof p !== 'object') return null;
+    const rawStatus = String(p.donationStatus || '').trim().toLowerCase();
+    const isCompleted = p.isCompleted === true || rawStatus === 'completed' || rawStatus === 'yes' || rawStatus === 'true' || rawStatus === '1';
+    return {
+        id: String(p.id || ('EMG-' + Date.now())).trim(),
+        patientName: String(p.patientName || 'Emergency Patient').trim(),
+        age: String(p.age || '').trim(),
+        bloodGroup: String(p.bloodGroup || 'Emergency').trim(),
+        phoneNumber: String(p.phoneNumber || '').trim(),
+        hospital: String(p.hospital || '').trim(),
+        city: String(p.city || '').trim(),
+        urgency: String(p.urgency || 'Immediate').trim(),
+        notes: String(p.notes || 'Blood request from website / WhatsApp').trim(),
+        status: String(p.status || 'pending').trim() || 'pending',
+        donationStatus: isCompleted ? 'Completed' : 'Not Completed',
+        isCompleted,
+        createdAt: p.createdAt ? String(p.createdAt).trim() : new Date().toISOString()
+    };
+}
+
+function loadPatientsFromJSON() {
+    try {
+        if (fs.existsSync(PERSISTENT_PATIENTS_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(PERSISTENT_PATIENTS_FILE, 'utf8'));
+            if (Array.isArray(parsed)) return parsed.map(normalizePatientRequest).filter(Boolean);
+        }
+        if (PERSISTENT_PATIENTS_FILE !== SEED_PATIENTS_FILE && fs.existsSync(SEED_PATIENTS_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(SEED_PATIENTS_FILE, 'utf8'));
+            if (Array.isArray(parsed)) return parsed.map(normalizePatientRequest).filter(Boolean);
+        }
+    } catch (e) {
+        console.error('loadPatientsFromJSON error:', e.message);
+    }
+    return [];
+}
+
+let fallbackPatientsStore = loadPatientsFromJSON();
+
+function saveAllPatientsToJSON(list) {
+    try {
+        const normalized = (Array.isArray(list) ? list : []).map(normalizePatientRequest).filter(Boolean);
+        fallbackPatientsStore = normalized;
+        try { fs.writeFileSync(PERSISTENT_PATIENTS_FILE, JSON.stringify(normalized, null, 2), 'utf8'); } catch (err) {}
+    } catch (e) {
+        console.error('saveAllPatientsToJSON error:', e.message);
+    }
+}
+
+function savePatientToJSON(patientObj) {
+    try {
+        const item = normalizePatientRequest(patientObj);
+        if (!item) return;
+        const list = loadPatientsFromJSON();
+        const idx = list.findIndex(p => String(p.id).trim() === item.id);
+        if (idx !== -1) {
+            list[idx] = { ...list[idx], ...item };
+        } else {
+            list.unshift(item);
+        }
+        saveAllPatientsToJSON(list);
+    } catch (e) {
+        console.error('savePatientToJSON error:', e.message);
+    }
+}
+
+function updatePatientStatusInJSON(id, updates = {}) {
+    try {
+        const strId = String(id).trim();
+        const list = loadPatientsFromJSON();
+        const idx = list.findIndex(p => String(p.id).trim() === strId);
+        if (idx !== -1) {
+            const updated = normalizePatientRequest({ ...list[idx], ...updates });
+            list[idx] = updated;
+            saveAllPatientsToJSON(list);
+            return updated;
+        }
+    } catch (e) {
+        console.error('updatePatientStatusInJSON error:', e.message);
+    }
+    return null;
+}
+
+function deletePatientFromJSON(id) {
+    try {
+        const strId = String(id).trim();
+        const list = loadPatientsFromJSON().filter(p => String(p.id).trim() !== strId);
+        saveAllPatientsToJSON(list);
+        return true;
+    } catch (e) {
+        console.error('deletePatientFromJSON error:', e.message);
+        return false;
+    }
+}
+
+let isPatientSheetTabChecked = false;
+async function ensurePatientSheetExists() {
+    if (!sheets || !SPREADSHEET_ID) return false;
+    try {
+        const spreadsheetInfo = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+        const sheetTitles = (spreadsheetInfo.data.sheets || []).map(s => s.properties.title);
+        if (!sheetTitles.includes(PATIENT_SHEET_NAME)) {
+            console.log(`Creating missing sheet tab: "${PATIENT_SHEET_NAME}"...`);
+            await sheets.spreadsheets.batchUpdate({
+                spreadsheetId: SPREADSHEET_ID,
+                requestBody: {
+                    requests: [{ addSheet: { properties: { title: PATIENT_SHEET_NAME } } }]
+                }
+            });
+            const header = ['ID', 'Patient Name', 'Age', 'Blood Group', 'Phone Number', 'Hospital', 'City / District', 'Urgency', 'Notes', 'Request Status', 'Donation Status', 'Created At'];
+            await sheets.spreadsheets.values.update({
+                spreadsheetId: SPREADSHEET_ID,
+                range: `${PATIENT_SHEET_NAME}!A1:L1`,
+                valueInputOption: 'USER_ENTERED',
+                requestBody: { values: [header] }
+            });
+            console.log(`Sheet tab "${PATIENT_SHEET_NAME}" created and header written successfully!`);
+        }
+        isPatientSheetTabChecked = true;
+        return true;
+    } catch (err) {
+        console.error('ensurePatientSheetExists error:', err.message);
+        return false;
+    }
+}
+
+async function savePatientToGoogleSheet(patientReq) {
+    if (!sheets || !SPREADSHEET_ID) return false;
+    try {
+        const item = normalizePatientRequest(patientReq);
+        if (!item) return false;
+        if (!isPatientSheetTabChecked) await ensurePatientSheetExists();
+        const row = [
+            item.id,
+            item.patientName,
+            item.age,
+            item.bloodGroup,
+            item.phoneNumber,
+            item.hospital,
+            item.city,
+            item.urgency,
+            item.notes,
+            item.status,
+            item.donationStatus,
+            item.createdAt
+        ];
+        await sheets.spreadsheets.values.append({
+            spreadsheetId: SPREADSHEET_ID,
+            range: `${PATIENT_SHEET_NAME}!A:L`,
+            valueInputOption: 'USER_ENTERED',
+            insertDataOption: 'INSERT_ROWS',
+            requestBody: { values: [row] }
+        });
+        console.log(`✅ Appended patient request "${item.patientName}" to Google Sheet tab "${PATIENT_SHEET_NAME}"`);
+        return true;
+    } catch (err) {
+        console.error('savePatientToGoogleSheet error:', err.message);
+        return false;
+    }
+}
+
+async function syncPatientsFromSheets() {
+    if (!sheets || !SPREADSHEET_ID) return fallbackPatientsStore || loadPatientsFromJSON();
+    try {
+        if (!isPatientSheetTabChecked) await ensurePatientSheetExists();
+        const response = await sheets.spreadsheets.values.get({
+            spreadsheetId: SPREADSHEET_ID,
+            range: `${PATIENT_SHEET_NAME}!A2:L`,
+        });
+        const rows = response.data.values || [];
+        const fetched = [];
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row || (!row[0] && !row[1] && !row[4])) continue;
+            const item = normalizePatientRequest({
+                id: String(row[0] || `EMG-SHEET-${i + 2}`).trim(),
+                patientName: row[1],
+                age: row[2],
+                bloodGroup: row[3],
+                phoneNumber: row[4],
+                hospital: row[5],
+                city: row[6],
+                urgency: row[7],
+                notes: row[8],
+                status: row[9],
+                donationStatus: row[10],
+                createdAt: row[11]
+            });
+            if (item) fetched.push(item);
+        }
+        if (fetched.length > 0) {
+            saveAllPatientsToJSON(fetched);
+        }
+        return fetched;
+    } catch (err) {
+        console.error('syncPatientsFromSheets error:', err.message);
+        return fallbackPatientsStore || loadPatientsFromJSON();
+    }
+}
+
+async function updatePatientInGoogleSheet(id, { donationStatus, status, isDeleted = false } = {}) {
+    if (!sheets || !SPREADSHEET_ID) return false;
+    try {
+        await ensurePatientSheetExists();
+        const response = await sheets.spreadsheets.values.get({
+            spreadsheetId: SPREADSHEET_ID,
+            range: `${PATIENT_SHEET_NAME}!A2:L`,
+        });
+        const rows = response.data.values || [];
+        const strId = String(id).trim();
+        let targetIndex = -1;
+        for (let i = 0; i < rows.length; i++) {
+            const rowId = String((rows[i] && rows[i][0]) || '').trim();
+            if (rowId === strId) {
+                targetIndex = i;
+                break;
+            }
+        }
+        if (targetIndex === -1) return false;
+        const rowIndex = targetIndex + 2;
+        if (isDeleted) {
+            await sheets.spreadsheets.values.clear({
+                spreadsheetId: SPREADSHEET_ID,
+                range: `${PATIENT_SHEET_NAME}!A${rowIndex}:L${rowIndex}`
+            });
+            console.log(`Cleared patient row ${rowIndex} in Google Sheet.`);
+            return true;
+        }
+        if (status !== undefined) {
+            await sheets.spreadsheets.values.update({
+                spreadsheetId: SPREADSHEET_ID,
+                range: `${PATIENT_SHEET_NAME}!J${rowIndex}`,
+                valueInputOption: 'USER_ENTERED',
+                requestBody: { values: [[String(status)]] }
+            });
+        }
+        if (donationStatus !== undefined) {
+            const normalizedDonation = String(donationStatus).toLowerCase() === 'completed' ? 'Completed' : 'Not Completed';
+            await sheets.spreadsheets.values.update({
+                spreadsheetId: SPREADSHEET_ID,
+                range: `${PATIENT_SHEET_NAME}!K${rowIndex}`,
+                valueInputOption: 'USER_ENTERED',
+                requestBody: { values: [[normalizedDonation]] }
+            });
+            console.log(`Updated patient row ${rowIndex} donationStatus to ${normalizedDonation} in Google Sheet.`);
+        }
+        return true;
+    } catch (err) {
+        console.error('updatePatientInGoogleSheet error:', err.message);
+        return false;
+    }
+}
+
 let lastDbError = null;
 
 async function initializeApp() {
@@ -828,6 +1095,10 @@ async function initializeApp() {
 
         if (sheets && SPREADSHEET_ID) {
             await syncSheetsToSQL();
+            const syncedPatients = await syncPatientsFromSheets().catch(() => []);
+            if (Array.isArray(syncedPatients) && syncedPatients.length > 0) {
+                sharedState.emergencyRequests = syncedPatients;
+            }
         }
     } catch (err) {
         console.error('Google Sheets Initialization error:', err.message);
@@ -1047,7 +1318,7 @@ const verifyAdmin = (req, res, next) => {
 
 const sharedState = { 
     currentAlert: null,
-    emergencyRequests: []
+    emergencyRequests: loadPatientsFromJSON()
 };
 
 // API Endpoints
@@ -1152,8 +1423,8 @@ app.post('/api/v1/donors', donorLimiter, async (req, res) => {
         }
 
         if (address && typeof address === 'object') {
-            if (address.state) address.state = String(address.state).replace(/[^a-zA-Z\s]/g, '').trim();
-            if (address.district) address.district = String(address.district).replace(/[^a-zA-Z\s]/g, '').trim();
+            if (address.state) address.state = String(address.state).replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
+            if (address.district) address.district = String(address.district).replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
             if (address.mandal) address.mandal = String(address.mandal).replace(/[^a-zA-Z\s]/g, '').trim();
             if (address.village) address.village = String(address.village).replace(/[^a-zA-Z\s]/g, '').trim();
         }
@@ -1252,31 +1523,50 @@ async function getTotalDonorsCount() {
     return count;
 }
 
+const GALLERY_MANIFEST_FILE = path.join(__dirname, 'gallery-manifest.json');
+
+function loadGalleryManifest() {
+    try {
+        if (fs.existsSync(GALLERY_MANIFEST_FILE)) {
+            const parsed = JSON.parse(fs.readFileSync(GALLERY_MANIFEST_FILE, 'utf8'));
+            if (Array.isArray(parsed)) return parsed;
+        }
+    } catch (e) {}
+    return [];
+}
+
+async function collectGalleryFilenames() {
+    const filesSet = new Set();
+
+    if (isDbConnected && GalleryImage) {
+        try {
+            const dbRecords = await GalleryImage.findAll({ attributes: ['filename'] });
+            dbRecords.forEach(r => filesSet.add(r.filename));
+        } catch (e) {}
+    }
+
+    const repoDir = path.join(__dirname, '..', 'frontend', 'assets', GALLERY_PATH);
+    if (fs.existsSync(repoDir)) {
+        try {
+            fs.readdirSync(repoDir).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
+        } catch (e) {}
+    } else {
+        loadGalleryManifest().forEach(f => filesSet.add(f));
+    }
+
+    if (fs.existsSync(UPLOAD_DIR) && UPLOAD_DIR !== repoDir) {
+        try {
+            fs.readdirSync(UPLOAD_DIR).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
+        } catch (e) {}
+    }
+
+    return Array.from(filesSet);
+}
+
 async function getTotalDonationImagesCount() {
     try {
-        let filesSet = new Set();
-
-        if (isDbConnected && GalleryImage) {
-            try {
-                const dbRecords = await GalleryImage.findAll({ attributes: ['filename'] });
-                dbRecords.forEach(r => filesSet.add(r.filename));
-            } catch (e) {}
-        }
-
-        let repoDir = path.join(__dirname, '..', 'frontend', 'assets', GALLERY_PATH);
-        let tmpDir = UPLOAD_DIR;
-        if (fs.existsSync(repoDir)) {
-            try {
-                fs.readdirSync(repoDir).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
-            } catch (e) {}
-        }
-        if (fs.existsSync(tmpDir) && tmpDir !== repoDir) {
-            try {
-                fs.readdirSync(tmpDir).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
-            } catch (e) {}
-        }
-
-        if (filesSet.size > 0) return Math.max(100, filesSet.size);
+        const files = await collectGalleryFilenames();
+        if (files.length > 0) return Math.max(100, files.length);
     } catch (e) {}
 
     const totalDonors = await getTotalDonorsCount();
@@ -1294,7 +1584,7 @@ app.get('/api/v1/donations/count', async (req, res) => {
 
 app.get('/api/v1/public/gallery/image/:filename', async (req, res) => {
     try {
-        const filename = req.params.filename;
+        const filename = path.basename(req.params.filename || '');
         let imageRecord = null;
         if (isDbConnected && GalleryImage) {
             try {
@@ -1322,6 +1612,29 @@ app.get('/api/v1/public/gallery/image/:filename', async (req, res) => {
             return res.sendFile(filePath);
         }
 
+        // In Vercel Services mode, fetch static gallery assets from the bound frontend service
+        const encodedGalleryPath = GALLERY_PATH.split('/').map(encodeURIComponent).join('/');
+        const relativeAssetPath = `assets/${encodedGalleryPath}/${encodeURIComponent(filename)}`;
+        if (process.env.FRONTEND_URL) {
+            try {
+                const assetUrl = new URL(relativeAssetPath, process.env.FRONTEND_URL);
+                const upstream = await fetch(assetUrl);
+                if (upstream.ok) {
+                    const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+                    const buffer = Buffer.from(await upstream.arrayBuffer());
+                    res.setHeader('Content-Type', contentType);
+                    res.setHeader('Cache-Control', 'public, max-age=31536000');
+                    return res.send(buffer);
+                }
+            } catch (fetchErr) {
+                console.error('Frontend binding gallery fetch error:', fetchErr.message);
+            }
+        }
+
+        if (loadGalleryManifest().includes(filename)) {
+            return res.redirect(302, `/${relativeAssetPath}`);
+        }
+
         res.status(404).json({ success: false, message: 'Image not found' });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -1330,41 +1643,18 @@ app.get('/api/v1/public/gallery/image/:filename', async (req, res) => {
 
 app.get('/api/v1/public/gallery', async (req, res) => {
     try {
-        let filesSet = new Set();
+        let files = await collectGalleryFilenames();
 
-        // 1. Fetch from Database
-        if (isDbConnected && GalleryImage) {
-            try {
-                const dbRecords = await GalleryImage.findAll({ attributes: ['filename'] });
-                dbRecords.forEach(r => filesSet.add(r.filename));
-            } catch (e) {}
-        }
-
-        // 2. Merge with local files
-        let repoDir = path.join(__dirname, '..', 'frontend', 'assets', GALLERY_PATH);
-        let tmpDir = UPLOAD_DIR;
-        if (fs.existsSync(repoDir)) {
-            try {
-                fs.readdirSync(repoDir).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
-            } catch (e) {}
-        }
-        if (fs.existsSync(tmpDir) && tmpDir !== repoDir) {
-            try {
-                fs.readdirSync(tmpDir).filter(f => /\.(jpg|jpeg|png|gif|webp)$/i.test(f)).forEach(f => filesSet.add(f));
-            } catch (e) {}
-        }
-        let files = Array.from(filesSet);
-        
         // Separate admin uploads (timestamp prefix) from manual files
         const isAdminUpload = (f) => /^\d{13,}-/.test(f);
         const adminFiles = files.filter(isAdminUpload);
         const manualFiles = files.filter(f => !isAdminUpload(f));
-        
+
         // Sort admin files newest first (descending)
         adminFiles.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
         // Sort manual files naturally (1.jpg < 2.jpg)
         manualFiles.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-        
+
         files = [...adminFiles, ...manualFiles];
         res.json({ success: true, images: files.map(img => `api/v1/public/gallery/image/${encodeURIComponent(img)}`) });
     } catch (err) {
@@ -1379,7 +1669,8 @@ function getGoogleSheetInfo() {
         sheetUrl: `https://docs.google.com/spreadsheets/d/${spId}/edit`,
         serviceAccountEmail: 'mb-bloods-sheet@mahesh-babu-bloods.iam.gserviceaccount.com',
         isConnected: !!sheets,
-        sheetName: SHEET_NAME || 'Sheet1'
+        sheetName: SHEET_NAME || 'Sheet1',
+        patientSheetName: PATIENT_SHEET_NAME
     };
 }
 
@@ -1407,7 +1698,14 @@ require('./adminRoutes')(app, {
     saveFeedbackToGoogleSheet,
     updateFeedbackInGoogleSheet,
     syncFeedbacksFromSheets,
-    fallbackFeedbacksStore
+    fallbackFeedbacksStore,
+    savePatientToGoogleSheet,
+    syncPatientsFromSheets,
+    updatePatientInGoogleSheet,
+    loadPatientsFromJSON,
+    savePatientToJSON,
+    updatePatientStatusInJSON,
+    deletePatientFromJSON
 });
 
 const feedbackLimiter = rateLimit({
@@ -1514,7 +1812,7 @@ app.get('/api/v1/public/feedbacks', async (req, res) => {
 
 app.get('/api/v1/public/alert', (req, res) => res.json({ success: true, alert: sharedState.currentAlert?.isActive ? sharedState.currentAlert : null }));
 
-app.post('/api/v1/public/emergency-request', (req, res) => {
+app.post('/api/v1/public/emergency-request', async (req, res) => {
     try {
         const { patientName, age, bloodGroup, phoneNumber, hospital, city, urgency, notes } = req.body || {};
         if (!phoneNumber || !bloodGroup) {
@@ -1522,7 +1820,7 @@ app.post('/api/v1/public/emergency-request', (req, res) => {
         }
         if (!sharedState.emergencyRequests) sharedState.emergencyRequests = [];
 
-        const newRequest = {
+        const newRequest = normalizePatientRequest({
             id: 'EMG-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
             patientName: patientName || 'Emergency Patient',
             age: age || '',
@@ -1533,11 +1831,20 @@ app.post('/api/v1/public/emergency-request', (req, res) => {
             urgency: urgency || 'Immediate',
             notes: notes || 'Blood request from website / WhatsApp',
             createdAt: new Date().toISOString(),
-            status: 'pending'
-        };
+            status: 'pending',
+            donationStatus: 'Not Completed',
+            isCompleted: false
+        });
         sharedState.emergencyRequests.unshift(newRequest);
-        if (sharedState.emergencyRequests.length > 50) {
-            sharedState.emergencyRequests = sharedState.emergencyRequests.slice(0, 50);
+        if (sharedState.emergencyRequests.length > 200) {
+            sharedState.emergencyRequests = sharedState.emergencyRequests.slice(0, 200);
+        }
+        savePatientToJSON(newRequest);
+
+        try {
+            await savePatientToGoogleSheet(newRequest);
+        } catch (sheetErr) {
+            console.error('Google Sheet patient save error:', sheetErr.message);
         }
 
         res.status(201).json({ success: true, request: newRequest });
@@ -1545,7 +1852,6 @@ app.post('/api/v1/public/emergency-request', (req, res) => {
         res.status(500).json({ success: false, message: err.message });
     }
 });
-
 
 // Start server if not running in a serverless environment (like Vercel)
 const isServerlessEnv = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION || process.env.AWS_LAMBDA_FUNCTION_NAME);

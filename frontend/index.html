@@ -210,7 +210,8 @@
         }
     </script>
 
-    <!-- Alpine.js (Deferred) -->
+    <!-- States & Districts Dataset + Alpine.js (Deferred) -->
+    <script defer src="assets/states-districts.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <script>
         function checkAdminHash() {
@@ -259,6 +260,16 @@
                 donorPhoneInput: '',
                 isDuplicateDonor: false,
                 duplicateNotice: '',
+                statesList: window.INDIA_STATES_DISTRICTS || [],
+                selectedState: '',
+                selectedDistrict: '',
+                get availableDistricts() {
+                    const found = (this.statesList || []).find(s => s.name === this.selectedState);
+                    return found && Array.isArray(found.districts) ? found.districts : [];
+                },
+                onStateChange() {
+                    this.selectedDistrict = '';
+                },
                 requestBloodModalOpen: false,
                 requestData: {
                     patientName: '',
@@ -316,8 +327,18 @@
                     const encodedMsg = encodeURIComponent(msg);
                     const waUrl = `https://wa.me/918758754005?text=${encodedMsg}`;
 
-                    this.requestBloodModalOpen = false;
-                    window.open(waUrl, '_blank');
+                this.requestData = {
+                    patientName: '',
+                    age: '',
+                    bloodGroup: 'O+',
+                    phoneNumber: '',
+                    hospital: '',
+                    city: '',
+                    urgency: 'Immediate',
+                    notes: ''
+                };
+                this.requestBloodModalOpen = false;
+                window.open(waUrl, '_blank');
                 },
 
                 async checkDuplicateDonor() {
@@ -801,10 +822,10 @@
                     const formData = new FormData(event.target);
                     const data = Object.fromEntries(formData.entries());
 
-                    // Sanitize alphabetical fields before validation and submission
+                    // Sanitize fields before validation and submission
                     if (data.fullName) data.fullName = String(data.fullName).replace(/[^a-zA-Z\s]/g, '').trim();
-                    if (data.state) data.state = String(data.state).replace(/[^a-zA-Z\s]/g, '').trim();
-                    if (data.district) data.district = String(data.district).replace(/[^a-zA-Z\s]/g, '').trim();
+                    if (data.state) data.state = String(data.state).replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
+                    if (data.district) data.district = String(data.district).replace(/[^a-zA-Z0-9\s\-]/g, '').trim();
                     if (data.mandal) data.mandal = String(data.mandal).replace(/[^a-zA-Z\s]/g, '').trim();
                     if (data.village) data.village = String(data.village).replace(/[^a-zA-Z\s]/g, '').trim();
 
@@ -861,6 +882,8 @@
                             this.duplicateNotice = '';
                             this.donorNameInput = '';
                             this.donorPhoneInput = '';
+                            this.selectedState = '';
+                            this.selectedDistrict = '';
 
                             const donorObj = result.donor || {
                                 fullName: data.fullName,
@@ -2453,17 +2476,24 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
                             <div class="space-y-2">
                                 <label class="text-xs md:text-sm font-semibold text-gray-600">State</label>
-                                <input type="text" name="state" placeholder="e.g. Andhra Pradesh" required
-                                    pattern="[A-Za-z\s]+" title="Please enter alphabetical characters only"
-                                    oninput="this.value = this.value.replace(/[^a-zA-Z\s]/g, '')"
-                                    class="w-full px-3 md:px-5 py-2 md:py-3 bg-white/50 border border-white/20 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none transition-all text-xs md:text-base">
+                                <select name="state" x-model="selectedState" @change="onStateChange()" required
+                                    class="w-full px-3 md:px-5 py-2 md:py-3 bg-white/50 border border-white/20 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none focus:bg-white transition-all text-xs md:text-base">
+                                    <option value="" disabled selected>Select State</option>
+                                    <template x-for="st in statesList" :key="st.code">
+                                        <option :value="st.name" x-text="st.name"></option>
+                                    </template>
+                                </select>
                             </div>
                             <div class="space-y-2">
                                 <label class="text-xs md:text-sm font-semibold text-gray-600">District</label>
-                                <input type="text" name="district" placeholder="e.g. Konaseema" required
-                                    pattern="[A-Za-z\s]+" title="Please enter alphabetical characters only"
-                                    oninput="this.value = this.value.replace(/[^a-zA-Z\s]/g, '')"
-                                    class="w-full px-3 md:px-5 py-2 md:py-3 bg-white/50 border border-white/20 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none transition-all text-xs md:text-base">
+                                <select name="district" x-model="selectedDistrict" :disabled="!selectedState" required
+                                    class="w-full px-3 md:px-5 py-2 md:py-3 bg-white/50 border border-white/20 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none focus:bg-white transition-all text-xs md:text-base disabled:opacity-60 disabled:cursor-not-allowed">
+                                    <option value="" disabled selected
+                                        x-text="selectedState ? 'Select District' : 'Select State first'"></option>
+                                    <template x-for="dist in availableDistricts" :key="dist.code">
+                                        <option :value="dist.name" x-text="dist.name"></option>
+                                    </template>
+                                </select>
                             </div>
                         </div>
 

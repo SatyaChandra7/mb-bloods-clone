@@ -101,5 +101,13 @@ async function startServer() {
 }
 
 startServer();
+const isServerlessEnv = !!(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION || process.env.AWS_LAMBDA_FUNCTION_NAME);
+if (!isServerlessEnv) {
+    startServer().then(() => {
+        app.listen(PORT, () => console.log(`Admin Backend listening on port ${PORT}`));
+    });
+} else {
+    startServer();
+}
 
 module.exports = app;

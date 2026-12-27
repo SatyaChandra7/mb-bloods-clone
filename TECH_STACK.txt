@@ -1,0 +1,69 @@
+================================================================================
+MB BLOODS (MAHESH BABU BLOODS) - PROJECT TECH STACK
+Website: https://www.mbbloods.org
+================================================================================
+
+1. RUNTIME & PACKAGE MANAGEMENT
+--------------------------------------------------------------------------------
+- Node.js                 : 22.x (root package.json engines: "22.x", backend: ">=22.x")
+- npm                     : Package manager (package-lock.json across root, backend, admin-backend)
+
+2. FRONTEND & UI (Public Site: frontend/ & Admin Portal: admin-frontend/)
+--------------------------------------------------------------------------------
+- HTML5                   : Semantic markup, Schema.org JSON-LD, OpenGraph/Twitter SEO meta tags,
+                            Web App Manifest (frontend/manifest.json), HTML5 Canvas (Donor Card generator)
+- Alpine.js               : v3.x (loaded via jsDelivr CDN, deferred) for reactive UI state
+- Tailwind CSS            : ^3.4.17 (compiled via CLI into style.min.css using tailwind.config.js)
+- Custom CSS              : Glassmorphism (.glass, .glass-3d-card), 3D chrome buttons (.chrome-3d),
+                            ECG SVG pulse animations, custom scrollbars (frontend/input.css)
+- Web Fonts               : Google Fonts (Outfit, Inter, Poppins)
+- Media & Static Assets   : WebP & PNG optimized graphics, MP4 hero/intro videos, MPEG success audio,
+                            cascading Indian States & Districts dataset (frontend/assets/states-districts.js)
+- Build Pipeline          : build-unified.js (compiles Tailwind CSS and packages frontend + admin-frontend
+                            into public/ + generates backend/gallery-manifest.json)
+
+3. BACKEND & API (backend/ & admin-backend/)
+--------------------------------------------------------------------------------
+- Express.js              : ^5.2.1 (REST API server, static serving, modular adminRoutes.js)
+- Security & Middleware   :
+  - helmet                : ^8.1.0 (HTTP security headers)
+  - cors                  : ^2.8.5 (Dynamic origin allowlist & CORS handling)
+  - express-rate-limit    : ^8.3.2 (Rate limiting on general, login, donor, and feedback routes)
+  - jsonwebtoken (JWT)    : ^9.0.2 (Admin authentication tokens, 12h expiry)
+- File Uploads            : multer (^2.1.1) for gallery image uploads (JPG, PNG, GIF, WEBP up to 5 MB)
+- Environment Config      : dotenv (^17.4.1)
+
+4. DATABASES & DATA PERSISTENCE
+--------------------------------------------------------------------------------
+- ORM                     : Sequelize (^6.37.8)
+- Primary Cloud SQL       : PostgreSQL (AWS RDS / Aurora PostgreSQL via pg ^8.20.0 & pg-hstore ^2.3.4)
+- Local Fallback SQL      : SQLite (sqlite3 ^6.0.1 & better-sqlite3 ^12.11.1)
+- Google Sheets Sync      : googleapis (^171.4.0) - Google Sheets API v4 (Service Account auth)
+                            Tabs: Sheet1 (Donors), Feedbacks (Reviews), Patients (Emergency Blood Requests)
+- JSON / In-Memory Store  : Persistent JSON files in backend/ (local) & /tmp (Vercel serverless) for
+                            donors, feedbacks, and patient requests fallback
+
+5. CLOUD INFRASTRUCTURE & DEPLOYMENT
+--------------------------------------------------------------------------------
+- Primary Hosting         : Vercel (Multi-Service architecture via vercel.json & Vercel CDN)
+                            Services: frontend, admin-frontend, backend, admin-backend
+                            Service Binding: backend -> frontend (FRONTEND_URL)
+- Alternative Config      : Render (render.yaml)
+- AWS Services            :
+  - Amazon RDS / Aurora   : PostgreSQL database + IAM auth (@aws-sdk/rds-signer ^3.1113.0, aws-sdk ^2.1693.0)
+  - Amazon S3             : Gallery image object storage (@aws-sdk/client-s3 ^3.1113.0)
+  - Vercel OIDC Auth      : @vercel/oidc-aws-credentials-provider (^3.3.4) for passwordless AWS IAM role assumption
+
+6. NOTIFICATIONS, MESSAGING & AUTHENTICATION CHANNELS (2FA & Alerts)
+--------------------------------------------------------------------------------
+- SMS OTP                 : Fast2SMS BulkV2 API (https://www.fast2sms.com/dev/bulkV2)
+- WhatsApp Messaging      : Meta WhatsApp Cloud API (Graph API v20.0) & wa.me deep-link emergency dispatch
+- Email Delivery          : Nodemailer (^10.5.0 / ^10.1.0) via Gmail SMTP & Resend API fallback
+                            (HTML template: backend/templates/admin-otp-email.html)
+
+7. DEV & IMAGE TOOLING
+--------------------------------------------------------------------------------
+- nodemon                 : ^3.1.9 (Local dev hot-reload)
+- sharp                   : ^0.35.5 (Image optimization)
+- SEO & Crawling          : robots.txt, sitemap.xml, manifest.json, Schema.org JSON-LD
+================================================================================

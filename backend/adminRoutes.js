@@ -11,7 +11,7 @@ const {
 } = require('./services/adminEmailService');
 
 module.exports = function(app, deps) {
-    const { JWT_SECRET, WHITELISTED_NUMBERS, adminOtps, upload, GALLERY_PATH, Donor, Feedback, GalleryImage, sharedState, syncSheetsToSQL, loadDonorsFromJSON, fallbackDonorsStore, getTotalDonationImagesCount, getGoogleSheetInfo, loadFeedbacksFromJSON, toggleDonorVerificationInJSON, deleteDonorFromJSON, toggleFeedbackApprovalInJSON, deleteFeedbackFromJSON, saveFeedbackToGoogleSheet, updateFeedbackInGoogleSheet, syncFeedbacksFromSheets, fallbackFeedbacksStore } = deps;
+    const { JWT_SECRET, WHITELISTED_NUMBERS, adminOtps, upload, GALLERY_PATH, Donor, Feedback, GalleryImage, sharedState, syncSheetsToSQL, loadDonorsFromJSON, fallbackDonorsStore, getTotalDonationImagesCount, getGoogleSheetInfo, loadFeedbacksFromJSON, toggleDonorVerificationInJSON, deleteDonorFromJSON, toggleFeedbackApprovalInJSON, deleteFeedbackFromJSON, saveFeedbackToGoogleSheet, updateFeedbackInGoogleSheet, syncFeedbacksFromSheets, fallbackFeedbacksStore, savePatientToGoogleSheet, syncPatientsFromSheets, updatePatientInGoogleSheet, loadPatientsFromJSON, savePatientToJSON, updatePatientStatusInJSON, deletePatientFromJSON } = deps;
     const fs = require('fs');
     const path = require('path');
 
@@ -769,6 +769,43 @@ async function sendWhatsAppOTP(phoneNumber, otp) {
         res.json({ success: true });
     });
 
+    async function getMergedEmergencyRequests() {
+        let sheetReqs = [];
+        if (typeof syncPatientsFromSheets === 'function') {
+            try {
+                sheetReqs = await syncPatientsFromSheets();
+            } catch (e) {
+                console.error('syncPatientsFromSheets error:', e.message);
+            }
+        }
+        const jsonReqs = typeof loadPatientsFromJSON === 'function' ? loadPatientsFromJSON() : [];
+        const memReqs = Array.isArray(sharedState.emergencyRequests) ? sharedState.emergencyRequests : [];
+        const map = new Map();
+
+        const upsert = (r) => {
+            if (!r || (!r.id && !r.phoneNumber)) return;
+            const id = String(r.id || '').trim();
+            if (!id || map.has(id)) return;
+            const rawStatus = String(r.donationStatus || '').trim().toLowerCase();
+            const isCompleted = r.isCompleted === true || rawStatus === 'completed' || rawStatus === 'yes' || rawStatus === 'true' || rawStatus === '1';
+            map.set(id, {
+                ...r,
+                id,
+                donationStatus: isCompleted ? 'Completed' : 'Not Completed',
+                isCompleted
+            });
+        };
+
+        if (Array.isArray(sheetReqs)) sheetReqs.forEach(upsert);
+        if (Array.isArray(jsonReqs)) jsonReqs.forEach(upsert);
+        memReqs.forEach(upsert);
+
+        const merged = Array.from(map.values());
+        merged.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+        sharedState.emergencyRequests = merged;
+        return merged;
+    }
+
     // Live Sync & Status Endpoint
     app.get('/api/v1/admin/donors/live-status', verifyAdmin, async (req, res) => {
         try {
@@ -777,7 +814,8 @@ async function sendWhatsAppOTP(phoneNumber, otp) {
             const lastDonor = mergedDonors[0];
             const lastDonorId = lastDonor ? lastDonor.id : 0;
             const latestRegisteredAt = lastDonor ? (lastDonor.registeredAt || lastDonor.createdAt || '') : '';
-            const pendingEmergencyCount = (sharedState.emergencyRequests || []).filter(r => r.status !== 'resolved').length;
+            const allEmergency = await getMergedEmergencyRequests();
+            const pendingEmergencyCount = allEmergency.filter(r => !r.isCompleted && r.donationStatus !== 'Completed').length;
             const sheetInfo = typeof getGoogleSheetInfo === 'function' ? getGoogleSheetInfo() : {};
 
             const groups = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
@@ -801,16 +839,70 @@ async function sendWhatsAppOTP(phoneNumber, otp) {
         }
     });
 
-    // Admin WhatsApp Emergency Request Endpoints
-    app.get('/api/v1/admin/emergency-requests', verifyAdmin, (req, res) => {
-        if (!sharedState.emergencyRequests) sharedState.emergencyRequests = [];
-        res.json({ success: true, requests: sharedState.emergencyRequests });
+    // Admin Patient & WhatsApp Emergency Request Endpoints
+    app.get('/api/v1/admin/emergency-requests', verifyAdmin, async (req, res) => {
+        try {
+            const allRequests = await getMergedEmergencyRequests();
+            const filter = String(req.query.filter || 'all').trim().toLowerCase();
+            let requests = allRequests;
+            if (filter === 'completed') {
+                requests = allRequests.filter(r => r.isCompleted || r.donationStatus === 'Completed');
+            } else if (filter === 'not_completed' || filter === 'not-completed' || filter === 'pending') {
+                requests = allRequests.filter(r => !r.isCompleted && r.donationStatus !== 'Completed');
+            }
+            const completedCount = allRequests.filter(r => r.isCompleted || r.donationStatus === 'Completed').length;
+            const sheetInfo = typeof getGoogleSheetInfo === 'function' ? getGoogleSheetInfo() : {};
+            res.json({
+                success: true,
+                requests,
+                counts: {
+                    total: allRequests.length,
+                    completed: completedCount,
+                    notCompleted: allRequests.length - completedCount
+                },
+                sheetInfo
+            });
+        } catch (err) {
+            res.status(500).json({ success: false, message: err.message });
+        }
     });
 
-    app.post('/api/v1/admin/emergency-requests/broadcast', verifyAdmin, (req, res) => {
+    app.post('/api/v1/admin/emergency-requests/:id/donation-status', verifyAdmin, async (req, res) => {
+        try {
+            const id = String(req.params.id || '').trim();
+            const allRequests = await getMergedEmergencyRequests();
+            const item = allRequests.find(r => String(r.id).trim() === id);
+            if (!item) {
+                return res.status(404).json({ success: false, message: 'Patient request not found' });
+            }
+            let nextCompleted;
+            if (typeof req.body?.isCompleted === 'boolean') {
+                nextCompleted = req.body.isCompleted;
+            } else if (req.body?.donationStatus !== undefined) {
+                nextCompleted = String(req.body.donationStatus).trim().toLowerCase() === 'completed';
+            } else {
+                nextCompleted = !(item.isCompleted || item.donationStatus === 'Completed');
+            }
+            const nextStatusLabel = nextCompleted ? 'Completed' : 'Not Completed';
+            item.isCompleted = nextCompleted;
+            item.donationStatus = nextStatusLabel;
+
+            if (typeof updatePatientStatusInJSON === 'function') {
+                updatePatientStatusInJSON(id, { isCompleted: nextCompleted, donationStatus: nextStatusLabel });
+            }
+            if (typeof updatePatientInGoogleSheet === 'function') {
+                await updatePatientInGoogleSheet(id, { donationStatus: nextStatusLabel }).catch(e => console.error('Patient sheet update error:', e.message));
+            }
+            res.json({ success: true, id, donationStatus: nextStatusLabel, isCompleted: nextCompleted });
+        } catch (err) {
+            res.status(500).json({ success: false, message: err.message });
+        }
+    });
+
+    app.post('/api/v1/admin/emergency-requests/broadcast', verifyAdmin, async (req, res) => {
         const { id, customMessage } = req.body || {};
         if (!sharedState.emergencyRequests) sharedState.emergencyRequests = [];
-        const item = sharedState.emergencyRequests.find(r => r.id === id);
+        const item = sharedState.emergencyRequests.find(r => String(r.id).trim() === String(id || '').trim());
         let alertMsg = customMessage;
         if (!alertMsg && item) {
             alertMsg = `🚨 URGENT: ${item.bloodGroup} Blood required for ${item.patientName} at ${item.hospital || item.city || 'Hospital'}. Contact: ${item.phoneNumber}`;
@@ -818,18 +910,33 @@ async function sendWhatsAppOTP(phoneNumber, otp) {
         if (!alertMsg) alertMsg = 'Urgent Blood Requirement Notification';
 
         sharedState.currentAlert = { message: alertMsg, isActive: true, createdAt: new Date() };
-        if (item) item.status = 'broadcasted';
+        if (item) {
+            item.status = 'broadcasted';
+            if (typeof updatePatientStatusInJSON === 'function') {
+                updatePatientStatusInJSON(item.id, { status: 'broadcasted' });
+            }
+            if (typeof updatePatientInGoogleSheet === 'function') {
+                await updatePatientInGoogleSheet(item.id, { status: 'broadcasted' }).catch(() => {});
+            }
+        }
 
         res.json({ success: true, alert: sharedState.currentAlert });
     });
 
-    app.delete('/api/v1/admin/emergency-requests/:id', verifyAdmin, (req, res) => {
+    app.delete('/api/v1/admin/emergency-requests/:id', verifyAdmin, async (req, res) => {
+        const id = String(req.params.id || '').trim();
         if (!sharedState.emergencyRequests) sharedState.emergencyRequests = [];
-        sharedState.emergencyRequests = sharedState.emergencyRequests.filter(r => r.id !== req.params.id);
+        sharedState.emergencyRequests = sharedState.emergencyRequests.filter(r => String(r.id).trim() !== id);
+        if (typeof deletePatientFromJSON === 'function') {
+            deletePatientFromJSON(id);
+        }
+        if (typeof updatePatientInGoogleSheet === 'function') {
+            await updatePatientInGoogleSheet(id, { isDeleted: true }).catch(() => {});
+        }
         res.json({ success: true });
     });
 
-    app.post('/api/v1/admin/emergency-requests/simulate', verifyAdmin, (req, res) => {
+    app.post('/api/v1/admin/emergency-requests/simulate', verifyAdmin, async (req, res) => {
         if (!sharedState.emergencyRequests) sharedState.emergencyRequests = [];
         const bloodGroups = ['O+', 'B+', 'A+', 'O-', 'AB+'];
         const cities = ['Guntur', 'Vijayawada', 'Hyderabad', 'Tirupati', 'Visakhapatnam'];
@@ -852,9 +959,17 @@ async function sendWhatsAppOTP(phoneNumber, otp) {
             urgency: 'IMMEDIATE (WhatsApp Request)',
             notes: 'Simulated WhatsApp emergency blood request message from patient family.',
             createdAt: new Date().toISOString(),
-            status: 'pending'
+            status: 'pending',
+            donationStatus: 'Not Completed',
+            isCompleted: false
         };
         sharedState.emergencyRequests.unshift(simRequest);
+        if (typeof savePatientToJSON === 'function') {
+            savePatientToJSON(simRequest);
+        }
+        if (typeof savePatientToGoogleSheet === 'function') {
+            await savePatientToGoogleSheet(simRequest).catch(() => {});
+        }
         res.json({ success: true, request: simRequest });
     });
 

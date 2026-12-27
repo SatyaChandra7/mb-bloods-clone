@@ -1,33 +1,9 @@
 [
   {
-    "id": "47",
-    "name": "Matta jayasekhar ",
-    "rating": 5,
-    "comment": "ఈ ఆలోచన చాలా మంచిది.. ఊ ప్రాణాన్ని కాపాడితే ఆ గుర్తింపు మన దేవుడిది అవ్వుద్ది అంటే నా వంతు నేను కాపాడగలిగే ప్రాణాలని తలచుకుంటేనే ఒళ్ళు గగర్పడస్తుంది ",
-    "isApproved": true,
-    "createdAt": "2026-09-08T09:19:45.759Z"
-  },
-  {
-    "id": "46",
-    "name": "Gopalarao M ",
-    "rating": 5,
-    "comment": "Nice 👍👍👍",
-    "isApproved": true,
-    "createdAt": "2026-09-07T04:30:39.647Z"
-  },
-  {
-    "id": 1787149183498,
-    "name": "Google Sheets Tester",
-    "rating": 5,
-    "comment": "Testing real-time review export to Google Sheets!",
-    "isApproved": false,
-    "createdAt": "2026-08-19T14:19:43.498Z"
-  },
-  {
     "id": "13",
     "name": "GREAT WORK JAI BABU....❤️",
     "rating": 5,
-    "comment": "Very greatful ",
+    "comment": "Very greatful",
     "isApproved": true,
     "createdAt": "2026-08-17 03:13:55.844+00"
   },
@@ -35,13 +11,13 @@
     "id": "12",
     "name": "Raghava",
     "rating": 5,
-    "comment": "\"really excited for being a member in this  fabulous platform  thanks bro's for giving this opportunity for all the fan's ",
+    "comment": "\"really excited for being a member in this  fabulous platform  thanks bro's for giving this opportunity for all the fan's",
     "isApproved": true,
     "createdAt": "2026-08-16 12:10:01.942+00"
   },
   {
     "id": "11",
-    "name": "Mahesh ",
+    "name": "Mahesh",
     "rating": 5,
     "comment": "Good Work Guys 👍 One Day bob will notice this initiation ❤️",
     "isApproved": true,
@@ -49,7 +25,7 @@
   },
   {
     "id": "10",
-    "name": "Mahesh ",
+    "name": "Mahesh",
     "rating": 5,
     "comment": "Good Work Guys 👍 One Day bob will notice this initiation ❤️",
     "isApproved": true,
@@ -57,7 +33,7 @@
   },
   {
     "id": "9",
-    "name": "Sukesh ",
+    "name": "Sukesh",
     "rating": 5,
     "comment": "Very good work keep going 👏❤️",
     "isApproved": true,
@@ -65,7 +41,7 @@
   },
   {
     "id": "8",
-    "name": "Bonthu harish ",
+    "name": "Bonthu harish",
     "rating": 5,
     "comment": "MUMMIDIVARAM MBFC GREATFUL హైలైట్స్ \\n",
     "isApproved": true,
@@ -73,7 +49,7 @@
   },
   {
     "id": "7",
-    "name": "Ramcharan ",
+    "name": "Ramcharan",
     "rating": 5,
     "comment": "Mahesh babu is my inspiration ❤️",
     "isApproved": true,
@@ -81,7 +57,7 @@
   },
   {
     "id": "6",
-    "name": "Seelam balu ",
+    "name": "Seelam balu",
     "rating": 5,
     "comment": "One Drop. One Cause. One Family.",
     "isApproved": true,
@@ -97,9 +73,9 @@
   },
   {
     "id": "4",
-    "name": "Chandu ",
+    "name": "Chandu",
     "rating": 5,
-    "comment": "Good ",
+    "comment": "Good",
     "isApproved": true,
     "createdAt": "2026-08-09 16:10:36.348+00"
   },
@@ -108,23 +84,39 @@
     "name": "Adithya Appari",
     "rating": 5,
     "comment": ".",
-    "isApproved": false,
+    "isApproved": true,
     "createdAt": "2026-08-09 15:02:58.817+00"
   },
   {
     "id": "2",
     "name": "Kbvkishore",
     "rating": 5,
-    "comment": "Very good work boys keep going ",
-    "isApproved": false,
+    "comment": "Very good work boys keep going",
+    "isApproved": true,
     "createdAt": "2026-08-09 14:51:14.836+00"
   },
   {
-    "id": "1",
-    "name": "Aditya",
+    "id": "46",
+    "name": "Gopalarao M",
     "rating": 5,
-    "comment": "great thought Make great ways.👏.i hope and wishing go far in your success.i heartly congrats to everyone who take struggle and dedecation to creating this..this website helps to everyone",
+    "comment": "Nice 👍👍👍",
     "isApproved": true,
-    "createdAt": "2026-08-09 09:25:52.775+00"
+    "createdAt": "2026-09-07T04:30:39.647Z"
+  },
+  {
+    "id": "47",
+    "name": "Matta jayasekhar",
+    "rating": 5,
+    "comment": "ఈ ఆలోచన చాలా మంచిది.. ఊ ప్రాణాన్ని కాపాడితే ఆ గుర్తింపు మన దేవుడిది అవ్వుద్ది అంటే నా వంతు నేను కాపాడగలిగే ప్రాణాలని తలచుకుంటేనే ఒళ్ళు గగర్పడస్తుంది",
+    "isApproved": true,
+    "createdAt": "2026-09-08T09:19:45.759Z"
+  },
+  {
+    "id": "1795090796699",
+    "name": "K.Pawan kalyan",
+    "rating": 5,
+    "comment": "Proud to be registered as a blood donor in \"MB BLOODS\"",
+    "isApproved": true,
+    "createdAt": "2026-11-19T12:19:56.699Z"
   }
 ]

@@ -1,13 +1,94 @@
 {
   "version": 2,
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "frontend": {
+      "root": "frontend",
+      "outputDirectory": "."
+    },
+    "admin-frontend": {
+      "root": "admin-frontend",
+      "outputDirectory": "."
+    },
+    "backend": {
+      "root": "backend",
+      "framework": "express",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "frontend",
+          "format": "url",
+          "env": "FRONTEND_URL"
+        }
+      ]
+    },
+    "admin-backend": {
+      "root": "admin-backend",
+      "framework": "express"
+    }
+  },
   "rewrites": [
     {
       "source": "/health",
       "destination": "/api/index.js"
+      "destination": {
+        "service": "backend"
+      }
     },
     {
       "source": "/api/(.*)",
       "destination": "/api/index.js"
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/admin",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/admin.html"
+      }
+    },
+    {
+      "source": "/admin.html",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/admin.html"
+      }
+    },
+    {
+      "source": "/admin/",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/admin.html"
+      }
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/$1"
+      }
+    },
+    {
+      "source": "/admin-frontend",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/admin.html"
+      }
+    },
+    {
+      "source": "/admin-frontend/(.*)",
+      "destination": {
+        "service": "admin-frontend",
+        "path": "/$1"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
     }
   ],
   "headers": [
