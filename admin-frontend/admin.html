@@ -943,7 +943,7 @@
                          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
                              <template x-for="img in galleryImages" :key="img">
                                  <div class="relative group rounded-2xl overflow-hidden border border-slate-200 aspect-square bg-slate-100 shadow-sm hover:shadow-md transition-shadow">
-                                     <img :src="`${apiBase}/${img}`" class="w-full h-full object-cover">
+                                     <img :src="resolveGalleryImageUrl(img)" class="w-full h-full object-cover">
                                      <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2 text-center">
                                          <button @click="deleteGalleryImage(img)" class="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-lg active:scale-95 cursor-pointer">
                                              Delete
@@ -2261,12 +2261,25 @@
                     }
                 },
 
+                resolveGalleryImageUrl(img) {
+                    if (!img || typeof img !== 'string') return '';
+                    const trimmed = img.trim();
+                    if (!trimmed) return '';
+                    if (/^(https?:)?\/\/|^(data|blob):/i.test(trimmed)) return trimmed;
+                    const withoutLeadingSlash = trimmed.replace(/^\/+/, '');
+                    if (withoutLeadingSlash.startsWith('api/')) {
+                        const base = (this.apiBase || '').replace(/\/+$/, '');
+                        return base ? `${base}/${withoutLeadingSlash}` : `/${withoutLeadingSlash}`;
+                    }
+                    return trimmed;
+                },
+
                 async fetchGalleryImages() {
                     try {
                         const res = await this.fetchWithRetry(`${this.apiBase}/api/v1/public/gallery`);
                         const data = await res.json();
                         if (data.success && Array.isArray(data.images)) {
-                            this.galleryImages = data.images;
+                            this.galleryImages = data.images.map(img => this.resolveGalleryImageUrl(img)).filter(Boolean);
                         }
                     } catch (err) { console.error('Gallery fetch error', err); }
                 },
@@ -2274,8 +2287,8 @@
                 async deleteGalleryImage(imageUrl) {
                     if (!confirm('Are you sure you want to delete this drive photo?')) return;
                     try {
-                        const parts = imageUrl.split('/');
-                        const filename = parts[parts.length - 1];
+                        const cleanImageUrl = String(imageUrl || '').split('?')[0].split('#')[0];
+                        const filename = cleanImageUrl.split('/').filter(Boolean).pop();
                         
                         const res = await this.fetchWithRetry(`${this.apiBase}/api/v1/admin/gallery/${filename}`, {
                             method: 'DELETE',

@@ -327,18 +327,18 @@
                     const encodedMsg = encodeURIComponent(msg);
                     const waUrl = `https://wa.me/918758754005?text=${encodedMsg}`;
 
-                this.requestData = {
-                    patientName: '',
-                    age: '',
-                    bloodGroup: 'O+',
-                    phoneNumber: '',
-                    hospital: '',
-                    city: '',
-                    urgency: 'Immediate',
-                    notes: ''
-                };
-                this.requestBloodModalOpen = false;
-                window.open(waUrl, '_blank');
+                    this.requestData = {
+                        patientName: '',
+                        age: '',
+                        bloodGroup: 'O+',
+                        phoneNumber: '',
+                        hospital: '',
+                        city: '',
+                        urgency: 'Immediate',
+                        notes: ''
+                    };
+                    this.requestBloodModalOpen = false;
+                    window.open(waUrl, '_blank');
                 },
 
                 async checkDuplicateDonor() {
@@ -566,12 +566,25 @@
                     this.counterAnimId = window.requestAnimationFrame(step);
                 },
 
+                resolveGalleryImageUrl(img) {
+                    if (!img || typeof img !== 'string') return '';
+                    const trimmed = img.trim();
+                    if (!trimmed) return '';
+                    if (/^(https?:)?\/\/|^(data|blob):/i.test(trimmed)) return trimmed;
+                    const withoutLeadingSlash = trimmed.replace(/^\/+/, '');
+                    if (withoutLeadingSlash.startsWith('api/')) {
+                        const base = (this.apiBase || '').replace(/\/+$/, '');
+                        return base ? `${base}/${withoutLeadingSlash}` : `/${withoutLeadingSlash}`;
+                    }
+                    return trimmed;
+                },
+
                 async fetchGallery() {
                     try {
                         const res = await this.fetchWithRetry(`${this.apiBase}/api/v1/public/gallery`);
                         const data = await res.json();
                         if (data.success) {
-                            this.galleryImages = data.images || [];
+                            this.galleryImages = (data.images || []).map(img => this.resolveGalleryImageUrl(img)).filter(Boolean);
                         }
                     } catch (err) { console.log('Failed to fetch gallery'); }
                 },
@@ -1836,6 +1849,9 @@
             display: none !important;
         }
     </style>
+<script>
+        window.VITE_API_BASE_URL = "https://api.mbbloods.org";
+    </script>
 </head>
 
 <body class="bg-gray-50 text-gray-900" x-data="mainApp"
@@ -2090,7 +2106,8 @@
                 </div>
                 <div class="h-2 w-24 bg-red-600 mx-auto rounded-full mb-10"></div>
                 <p class="text-xl md:text-2xl text-gray-600 leading-relaxed font-medium italic">
-                    "Welcome to a <span class="text-red-600 font-bold">free blood donation platform</span> where generosity meets urgency. Find donors, request
+                    "Welcome to a <span class="text-red-600 font-bold">free blood donation platform</span> where
+                    generosity meets urgency. Find donors, request
                     blood, and save lives—all at no cost. Be a Donor and Join our mission to make blood available to
                     everyone, anytime, anywhere."
                 </p>
@@ -2168,7 +2185,12 @@
                 <h2 class="text-2xl md:text-3xl font-extrabold tracking-tight leading-tight">WE
                     DONATE TODAY AND WE DONATE TOMORROW</h2>
                 <p class="text-xl text-gray-600 leading-relaxed">
-                    Through our recurring medical initiatives, we facilitate the systematic collection of blood donations to reinforce local healthcare infrastructure. Our outreach efforts are strategically designed to secure a consistent supply of blood products, ensuring that life-saving resources are readily accessible for emergency medical procedures. By cultivating a dedicated community of donors, we serve as a vital link in the healthcare chain, providing rapid-response assistance when urgent clinical needs arise.."
+                    Through our recurring medical initiatives, we facilitate the systematic collection of blood
+                    donations to reinforce local healthcare infrastructure. Our outreach efforts are strategically
+                    designed to secure a consistent supply of blood products, ensuring that life-saving resources are
+                    readily accessible for emergency medical procedures. By cultivating a dedicated community of donors,
+                    we serve as a vital link in the healthcare chain, providing rapid-response assistance when urgent
+                    clinical needs arise.."
                 </p>
             </div>
         </div>

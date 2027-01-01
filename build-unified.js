@@ -46,6 +46,39 @@ if (fs.existsSync(adminHtmlSrc)) {
     fs.copyFileSync(adminHtmlSrc, path.join(adminSubdir, 'index.html'));
 }
 
+// Inject public API configuration into frontend HTML
+const apiBaseUrl = process.env.VITE_API_BASE_URL;
+
+if (apiBaseUrl) {
+    const pages = [
+        'index.html',
+        'admin.html',
+        'admin/index.html',
+        'admin-frontend/index.html',
+        'admin-frontend/admin.html'
+    ];
+
+    const safeUrl = JSON.stringify(apiBaseUrl)
+        .replace(/</g, '\\u003c');
+
+    const config = `<script>
+        window.VITE_API_BASE_URL = ${safeUrl};
+    </script>`;
+
+    for (const page of pages) {
+        const filePath = path.join(publicDir, page);
+        if (fs.existsSync(filePath)) {
+            let html = fs.readFileSync(filePath, 'utf8');
+            if (html.includes('</head>')) {
+                html = html.replace('</head>', `${config}\n</head>`);
+            } else {
+                html = `${config}\n${html}`;
+            }
+            fs.writeFileSync(filePath, html, 'utf8');
+        }
+    }
+}
+
 // 4. Generate backend/gallery-manifest.json for isolated backend service
 const galleryDir = path.join(rootDir, 'frontend', 'assets', process.env.GALLERY_FOLDER || 'our work');
 if (fs.existsSync(galleryDir)) {
