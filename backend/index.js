@@ -1583,6 +1583,8 @@ app.get('/api/v1/donations/count', async (req, res) => {
 });
 
 app.get('/api/v1/public/gallery/image/:filename', async (req, res) => {
+    // Override Helmet's default same-origin CORP header for separated subdomain frontends (e.g. mbbloods.org -> api.mbbloods.org)
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
     try {
         const filename = path.basename(req.params.filename || '');
         let imageRecord = null;
